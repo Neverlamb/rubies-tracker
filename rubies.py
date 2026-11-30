@@ -20,6 +20,10 @@ BOARD = os.environ.get("RUBIES_BOARD", "Rubies")          # board id in the API
 ME = os.environ.get("TRACK_USER", "imnotsadece")
 WEBHOOK = os.environ.get("DISCORD_WEBHOOK_URL", "")
 STATE = os.environ.get("RUBIES_STATE", "data/rubies.json")
+# All my accounts (optional): RUBIES_ACCOUNTS = "name1,name2,..." (a secret: this repo is public).
+# Each account's rubies and place come from its profile, so accounts far outside the top 50 work too.
+ACCOUNTS = [n.strip() for n in os.environ.get("RUBIES_ACCOUNTS", "").split(",") if n.strip()]
+ACCTS_STATE = os.environ.get("RUBIES_ACCTS_STATE", "data/accounts.json")  # private: kept in the Actions cache
 WINDOW_H = 4        # "last 4 hours" rate
 KEEP_DAYS = 8
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -66,6 +70,11 @@ def snapshot():
         print(f"rubies snapshot {datetime.fromtimestamp(at, TZ):%H:%M} ({len(rows)} rows)")
     else:
         print("rubies board not updated since last snapshot")
+    if ACCOUNTS:
+        try:
+            snapshot_accounts()
+        except Exception as ex:
+            print("account snapshot failed:", type(ex).__name__)
     return st
 
 
@@ -88,6 +97,116 @@ def closest(snaps, ts, max_off):
 
 
 # ------------------------------------------------------------------ maths
+# ------------------------------------------------------------------ all accounts
+# (nothing in this part prints account names: the job logs of a public repo are public)
+def _get(url, data=None, headers=None):
+    req = urllib.request.Request(url, data=data, headers=headers or {"User-Agent": UA,
+                                 "Referer": "https://petsuniverse.org/players", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def load_accts():
+    try:
+        with open(ACCTS_STATE, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return {"uids": {}, "snaps": []}
+
+
+def save_accts(st):
+    os.makedirs(os.path.dirname(ACCTS_STATE) or ".", exist_ok=True)
+    cut = time.time() - KEEP_DAYS * 86400
+    st["snaps"] = [x for x in st["snaps"] if x["t"] >= cut]
+    with open(ACCTS_STATE, "w", encoding="utf-8") as f:
+        json.dump(st, f, separators=(",", ":"))
+
+
+def resolve_uids(st):
+    need = [n for n in ACCOUNTS if n.lower() not in st["uids"]]
+    if need:
+        d = _get("https://users.roblox.com/v1/usernames/users", json.dumps({"usernames": need, "excludeBannedUsers": False}).encode(),
+                 {"Content-Type": "application/json", "User-Agent": UA})["data"]
+        for u in d:
+            st["uids"][u["requestedUsername"].lower()] = u["id"]
+    return [st["uids"].get(n.lower()) for n in ACCOUNTS]
+
+
+def snapshot_accounts():
+    """Read every account's rubies + place from its profile and store one snapshot."""
+    if not ACCOUNTS:
+        return None
+    st = load_accts()
+    uids = resolve_uids(st)
+    now = time.time()
+    snap, ok = {}, 0
+    for n, uid in zip(ACCOUNTS, uids):
+        if not uid:
+            continue
+        for attempt in range(3):
+            try:
+                p = _get(f"https://petsuniverse.org/api/public.php?r=player&id={uid}")["player"]
+                v = (p.get("stats") or {}).get("TotalRubies")
+                if v is not None:
+                    snap[str(uid)] = [int(p.get("at") or now), float(v), (p.get("ranks") or {}).get("RubiesInfo"),
+                                      p.get("name") or n]
+                    ok += 1
+                break
+            except Exception:
+                time.sleep(2 + attempt * 3)
+        time.sleep(0.3)
+    if ok:
+        st["snaps"].append({"t": now, "a": snap})
+        save_accts(st)
+    print(f"account snapshot: {ok}/{len(ACCOUNTS)} accounts")
+    return st
+
+
+def accounts_report():
+    """Per account: rubies, place, rate over the last 4 h, today, per-day pace. Never guesses."""
+    st = load_accts()
+    snaps = st["snaps"]
+    if not snaps:
+        return None
+    cur = snaps[-1]
+    T = cur["t"]
+    now_l = datetime.fromtimestamp(T, TZ)
+    older = snaps[:-1]
+    best = min(older, key=lambda x: abs(x["t"] - (T - WINDOW_H * 3600)), default=None)
+    old = best if best and abs(best["t"] - (T - WINDOW_H * 3600)) <= 75 * 60 else None
+    if old is None and older and T - older[0]["t"] >= 3600:
+        old = older[0]
+    midnight = now_l.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    base = [x for x in snaps if x["t"] <= midnight + 15 * 60]
+    start, label = (base[-1], "since 00:00") if base and midnight - base[-1]["t"] <= 75 * 60 else (None, "")
+    if start is None:
+        todays = [x for x in snaps if x["t"] >= midnight]
+        if todays and todays[0] is not cur:
+            start = todays[0]
+            label = f"since {datetime.fromtimestamp(start['t'], TZ):%H:%M} (tracking started)"
+    rows = []
+    for uid, (at, v, place, name) in cur["a"].items():
+        r = {"uid": int(uid), "name": name, "value": v, "place": place, "rate": None, "moved": None, "today": None, "pace": None}
+        if old and uid in old["a"] and at > old["a"][uid][0] + 600:
+            oa, ov, op, _ = old["a"][uid]
+            r["rate"], r["gain"], r["hours"] = (v - ov) / ((at - oa) / 3600), v - ov, (at - oa) / 3600
+            if place and op:
+                r["moved"] = op - place
+        if start and uid in start["a"] and at > start["a"][uid][0] + 600:
+            sa, sv, _, _ = start["a"][uid]
+            h = (at - sa) / 3600
+            r["today"], r["pace"] = v - sv, (v - sv) / h * 24
+        rows.append(r)
+    rows.sort(key=lambda r: -r["value"])
+    have = [r for r in rows if r["rate"] is not None]
+    tot = {"value": sum(r["value"] for r in rows), "n": len(rows),
+           "rate": sum(r["rate"] for r in have) if have and len(have) == len(rows) else None,
+           "today": sum(r["today"] for r in rows) if all(r["today"] is not None for r in rows) else None,
+           "pace": sum(r["pace"] for r in rows) if all(r["pace"] is not None for r in rows) else None,
+           "hours": max((r["hours"] for r in have), default=None), "label": label}
+    return {"time": now_l.strftime("%a %d %b · %H:%M"), "rows": rows, "tot": tot}
+
+
 def short(v, signed=False):
     if v is None:
         return "?"
@@ -288,11 +407,66 @@ def build_html(r):
 </div></body></html>"""
 
 
+ACC_CSS = """
+.card.wide{width:820px}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0 14px;position:relative}
+.sum .tile.main .v{font-size:24px}
+.hd,.ar{display:grid;grid-template-columns:44px 1fr 112px 104px 104px 112px;gap:12px;align-items:center;position:relative}
+.hd{padding:0 14px;font-size:11px;font-weight:800;letter-spacing:.1em;color:#a8969c;text-transform:uppercase;margin-bottom:2px}
+.hd div:nth-child(n+3),.ar .c{text-align:right}
+.ar{padding:9px 14px;margin-top:6px;border-radius:16px;background:#ffffff0a;border:1px solid #ffffff12}
+.ar.top{background:rgba(244,63,94,.12);border-color:rgba(244,63,94,.45)}
+.ar .pic{width:42px;height:42px;border-radius:50%;object-fit:cover;background:#2a2024}
+.ar .n{font-size:17px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ar .p{font-size:12px;color:#a8969c;margin-top:1px;font-weight:600}
+.ar .c{font-size:16px;font-weight:800;white-space:nowrap}
+.ar .c small{display:block;font-size:11px;color:#8a7a80;font-weight:600}
+.ar .c.dim{color:#7a6a70}
+.ar .c.g{color:#fb7185}
+"""
+
+
+def build_html_accounts(r):
+    e = lambda x: html.escape(str(x))
+    heads = headshots([x["uid"] for x in r["rows"]])
+    t = r["tot"]
+    def tile(c, k, v, sub=""):
+        return f'<div class="tile {c}"><div class="k">{e(k)}</div><div class="v">{e(v)}</div><div class="s">{e(sub)}</div></div>'
+    rate_sub = f"over {dur(t['hours'])}" if t.get("hours") else "needs a few hours"
+    sums = (tile("main", f"All {t['n']} accounts", short(t["value"]), "rubies together") +
+            tile("main", "Per hour", (short(t["rate"]) + "/h") if t["rate"] is not None else "…", rate_sub) +
+            tile("", "Today", short(t["today"], True) if t["today"] is not None else "…", t["label"] or "after the next check") +
+            tile("", "Per day", (short(t["pace"]) + "/day") if t["pace"] is not None else "…", "today's pace x 24"))
+    lines = []
+    for i, x in enumerate(r["rows"]):
+        mv = ""
+        if x.get("moved"):
+            mv = f' <span class="{"up" if x["moved"] > 0 else "dn"}">{"▲" if x["moved"] > 0 else "▼"}{abs(x["moved"])}</span>'
+        place = f"#{x['place']}" if x.get("place") else "–"
+        img = f'<img class="pic" src="{e(heads[x["uid"]])}">' if heads.get(x["uid"]) else '<div class="pic"></div>'
+        cell = lambda v, sub="", cls="g": (f'<div class="c {cls}">{e(v)}<small>{e(sub)}</small></div>' if v is not None
+                                            else '<div class="c dim">…</div>')
+        lines.append(f'<div class="ar{" top" if i == 0 else ""}">{img}<div><div class="n">{e(x["name"])}</div>'
+                     f'<div class="p">place {e(place)}{mv}</div></div>'
+                     f'<div class="c">{e(short(x["value"]))}<small>rubies</small></div>'
+                     + cell(short(x["rate"]) + "/h" if x["rate"] is not None else None)
+                     + cell(short(x["today"], True) if x["today"] is not None else None, "today", "")
+                     + cell(short(x["pace"]) + "/day" if x["pace"] is not None else None) + '</div>')
+    note = "" if t["rate"] is not None else '<div class="note">Rates need a few hours of history: they fill in from the next pictures.</div>'
+    return f"""<!doctype html><html><head><meta charset="utf-8"><style>{CSS}{ACC_CSS}</style></head><body><div class="card wide">
+<div class="top"><div class="tag">RUBIES · ALL ACCOUNTS</div><div class="when">{e(r['time'])}</div></div>
+<div class="sum">{sums}</div>
+<div class="hd"><div></div><div>Account</div><div>Rubies</div><div>Per hour</div><div>Today</div><div>Per day</div></div>
+{''.join(lines)}{note}
+<div class="foot"><span>Per hour = last {dur(t['hours']) if t.get('hours') else str(WINDOW_H) + 'h'} · checked every hour</span><span>Pets Universe · Rubies Tracker</span></div>
+</div></body></html>"""
+
+
 def render(page):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         b = p.chromium.launch()
-        pg = b.new_context(viewport={"width": 640, "height": 1400}, device_scale_factor=2).new_page()
+        pg = b.new_context(viewport={"width": 900, "height": 1600}, device_scale_factor=2).new_page()
         try:
             pg.set_content(page, wait_until="networkidle", timeout=25000)
             try:  # never wait forever for web fonts
@@ -334,7 +508,32 @@ def post(content, png=None, color=0xF43F5E):
             time.sleep(3 + attempt * 3)
 
 
+def send_accounts_report():
+    r = accounts_report()
+    if not r:
+        post("💎 Rubies tracker: no account data yet.")
+        return 1
+    png = None
+    try:
+        png = render(build_html_accounts(r))
+    except Exception as ex:
+        print("rubies card failed:", str(ex)[:150])
+    if png:
+        post("", png)
+    else:  # text fallback
+        t = r["tot"]
+        nl = chr(10)
+        post(f"💎 **Rubies · all {t['n']} accounts** · {short(t['value'])}"
+             + (f" · {short(t['rate'])}/h" if t["rate"] is not None else "")
+             + (f" · today {short(t['today'], True)}" if t["today"] is not None else "") + nl
+             + nl.join(f"#{x['place'] or '-'} {x['name']} · {short(x['value'])}"
+                       + (f" · {short(x['rate'])}/h" if x["rate"] is not None else "") for x in r["rows"]))
+    return 0
+
+
 def send_report(st):
+    if ACCOUNTS:
+        return send_accounts_report()
     r = report(st)
     if not r["me"]:
         post(f"\U0001F48E **Rubies tracker:** {ME} isn't in the top {len(r['rows'])} of the Rubies board right now.")

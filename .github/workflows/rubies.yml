@@ -34,11 +34,26 @@ jobs:
           python-version: "3.12"
       - name: Install browser
         run: pip install playwright && playwright install --with-deps chromium
+      # all-accounts history. It names every account, so it lives in GitHub's private Actions cache
+      # and is never committed to this public repo.
+      - name: Restore accounts history
+        uses: actions/cache/restore@v4
+        with:
+          path: data/accounts.json
+          key: rubies-accts-${{ github.run_id }}
+          restore-keys: rubies-accts-
       - name: Run tracker loop
         run: python -u runner.py   # -u: log lines appear immediately
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          RUBIES_ACCOUNTS: ${{ secrets.RUBIES_ACCOUNTS }}   # secret: "name1,name2,..." (empty = just TRACK_USER)
           PREVIEW: ${{ inputs.preview }}
+      - name: Save accounts history
+        if: ${{ always() && hashFiles('data/accounts.json') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: data/accounts.json
+          key: rubies-accts-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Start the next run
         if: ${{ !cancelled() && inputs.preview != true }}
         env:
