@@ -19,6 +19,7 @@
 
 | Date | Update |
 |---|---|
+| **30 Nov 2026** | 👥 **All your accounts in one picture**: set the `RUBIES_ACCOUNTS` secret (names split by commas) and the picture lists every account with its avatar, place, rubies, per hour, today and per day, plus the total. Works for accounts far outside the top 50 (it reads each profile). The list and its history stay private |
 | **27 Nov 2026** | 🤖 **Want your own?** Send the repo link to any AI chatbot and ask it to set it up: there's now a step-by-step guide written for it |
 | **26 Nov 2026** | 📆 New **Per day** box: what you make in a full day at today's pace |
 | **26 Nov 2026** | 🖼️ New banner, in the same style as the other trackers |
