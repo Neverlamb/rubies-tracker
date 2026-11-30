@@ -24,6 +24,8 @@ STATE = os.environ.get("RUBIES_STATE", "data/rubies.json")
 # Each account's rubies and place come from its profile, so accounts far outside the top 50 work too.
 ACCOUNTS = [n.strip() for n in os.environ.get("RUBIES_ACCOUNTS", "").split(",") if n.strip()]
 ACCTS_STATE = os.environ.get("RUBIES_ACCTS_STATE", "data/accounts.json")  # private: kept in the Actions cache
+BOT_NAME = os.environ.get("BOT_NAME", "Rubies Tracker")
+BOT_AVATAR = os.environ.get("BOT_AVATAR", "https://raw.githubusercontent.com/sadecebar/rubies-tracker/main/assets/avatar.png")
 WINDOW_H = 4        # "last 4 hours" rate
 KEEP_DAYS = 8
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -488,6 +490,7 @@ def post(content, png=None, color=0xF43F5E):
     payload = {"content": content}
     if png:
         payload = {"embeds": [{"color": color, "image": {"url": "attachment://rubies.png"}}]}
+        payload.update(username=BOT_NAME, avatar_url=BOT_AVATAR)  # the bot's own name and ruby icon on every post
         bnd = "----ru" + os.urandom(8).hex()
         body = (f"--{bnd}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n"
                 f"Content-Type: application/json\r\n\r\n{json.dumps(payload)}\r\n"
@@ -495,6 +498,7 @@ def post(content, png=None, color=0xF43F5E):
                 f"Content-Type: image/png\r\n\r\n").encode() + png + f"\r\n--{bnd}--\r\n".encode()
         ctype = f"multipart/form-data; boundary={bnd}"
     else:
+        payload.update(username=BOT_NAME, avatar_url=BOT_AVATAR)
         body, ctype = json.dumps(payload).encode(), "application/json"
     req = urllib.request.Request(WEBHOOK, data=body, headers={"Content-Type": ctype, "User-Agent": "pu-rubies/1.0"})
     for attempt in range(4):
