@@ -26,6 +26,7 @@ jobs:
       # ---- settings ----
       TRACK_USER: "imnotsadece"      # Roblox name to follow
       RUBIES_BOARD: "Rubies"         # board id in the site's API
+      RUBIES_CLAN: ""                # optional: a clan name or tag, to track ALL its members (one picture, every member)
       POST_EVERY_H: "4"              # post a picture every N hours (snapshots are hourly)
     steps:
       - uses: actions/checkout@v4

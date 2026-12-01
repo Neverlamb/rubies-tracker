@@ -19,6 +19,7 @@
 
 | Date | Update |
 |---|---|
+| **2 Dec 2026** | 🛡️ **Track a whole clan:** set `RUBIES_CLAN` to a clan's name or tag and every member gets a row in the picture (rubies, place, per hour, today, per day, clan total). The member names are read from the clan's page on the site, so nothing to type in. Works next to `RUBIES_ACCOUNTS` |
 | **30 Nov 2026** | 👥 **All your accounts in one picture**: set the `RUBIES_ACCOUNTS` secret (names split by commas) and the picture lists every account with its avatar, place, rubies, per hour, today and per day, plus the total. Works for accounts far outside the top 50 (it reads each profile). The list and its history stay private |
 | **27 Nov 2026** | 🤖 **Want your own?** Send the repo link to any AI chatbot and ask it to set it up: there's now a step-by-step guide written for it |
 | **26 Nov 2026** | 📆 New **Per day** box: what you make in a full day at today's pace |
@@ -51,6 +52,7 @@ In `.github/workflows/rubies.yml`:
 | `TRACK_USER` | `YourRobloxName` | the Roblox name to follow |
 | `POST_EVERY_H` | `4` | post a picture every N hours |
 | `RUBIES_BOARD` | `Rubies` | which board to read |
+| `RUBIES_CLAN` | *(empty)* | optional: a clan's **name or tag**. Every member of that clan is tracked in the all-accounts picture |
 
 Secrets (*Settings → Secrets and variables → Actions*): `DISCORD_WEBHOOK_URL` (required) and `RUBIES_ACCOUNTS` (optional: all your accounts, split by commas, for the all-accounts picture).
 Test it any time: *Actions → tracker-runner → Run workflow → tick **preview***.
@@ -76,8 +78,8 @@ Every hour a GitHub Actions job saves the Rubies board from petsuniverse.org's p
 
 WHAT I NEED FROM YOU
 Help me set up my own copy, step by step. I am not technical and may be on a phone.
-1. Ask me these, ONE question at a time: (a) my main Roblox name exactly as the Rubies board shows it (it must be in the top 50 for the main picture); (b) optional: all my other accounts, comma separated, if I want the all-accounts picture; (c) how often to post a picture (every 4 hours is the default; 1, 2, 3, 4, 6, 8, 12 or 24 work).
-2. Then tell me the final values: TRACK_USER and POST_EVERY_H in the settings block at the top of .github/workflows/rubies.yml (leave RUBIES_BOARD as "Rubies"), and, if I have several accounts, a secret named RUBIES_ACCOUNTS with the names separated by commas (it is a secret so my account list stays private).
+1. Ask me these, ONE question at a time: (a) my main Roblox name exactly as the Rubies board shows it (it must be in the top 50 for the main picture); (b) optional: all my other accounts, comma separated, if I want the all-accounts picture; (c) optional: the name or tag of a CLAN, if I want every member of that clan tracked (the member names are read from the clan's page on the site, I don't have to type them); (d) how often to post a picture (every 4 hours is the default; 1, 2, 3, 4, 6, 8, 12 or 24 work).
+2. Then tell me the final values: TRACK_USER and POST_EVERY_H in the settings block at the top of .github/workflows/rubies.yml (leave RUBIES_BOARD as "Rubies"), and, if I have several accounts, a secret named RUBIES_ACCOUNTS with the names separated by commas (it is a secret so my account list stays private). For a clan, RUBIES_CLAN in the same settings block is set to the clan's name or tag in quotes (a clan is public information, no secret needed).
 3. Walk me through, one step at a time, waiting for me to say "done": make a free GitHub account; Fork the repo (keep it PUBLIC); in my fork delete data/rubies.json (the three dots menu, Delete file, Commit changes) so I start with a clean history; create a Discord webhook (Channel settings, Integrations, Webhooks, New Webhook, Copy Webhook URL); add it under Settings, Secrets and variables, Actions, New repository secret, named exactly DISCORD_WEBHOOK_URL; add RUBIES_ACCOUNTS the same way if needed; edit the settings block with the pencil icon and Commit changes; open the Actions tab, enable workflows, then Actions, tracker-runner, Run workflow with "preview" ticked to get a test picture.
 
 RULES
@@ -98,8 +100,9 @@ MY REQUEST:
 
 **Ask the user:**
 1. **Their Roblox name** exactly as it shows on the Rubies board at https://petsuniverse.org/players. They need to be in the **top 50**, because that's all the site shares. This becomes `TRACK_USER`.
-2. **How often** they want a picture: every 4 hours is the default; 1, 2, 3, 4, 6, 8, 12 or 24 all work. This becomes `POST_EVERY_H`.
-3. **A Discord channel** where the pictures should go (they'll make a webhook for it).
+2. *(optional)* **A clan to track.** If they want every member of a clan in the picture, ask for the clan's **name or tag** exactly as it appears on https://petsuniverse.org/clans. This becomes `RUBIES_CLAN`. (The site sometimes shows no member list for a clan; the tracker then keeps using the last list it saw, or says so in the log.)
+3. **How often** they want a picture: every 4 hours is the default; 1, 2, 3, 4, 6, 8, 12 or 24 all work. This becomes `POST_EVERY_H`.
+4. **A Discord channel** where the pictures should go (they'll make a webhook for it).
 
 **How to guide the user (they are usually not technical, often on a phone):**
 - Go **one step at a time**. Give the exact button names and wait for them to confirm before moving on.
@@ -114,7 +117,7 @@ MY REQUEST:
 3. **Remove the history that came with the fork:** in the fork, open `data/rubies.json` → **⋯ → Delete file → Commit changes**.
 4. **Webhook:** create one in the chosen Discord channel (see below) and copy it.
 5. **Secrets** (see below): add `DISCORD_WEBHOOK_URL` = the webhook URL. That's the only required secret. *Optional:* if they have several accounts, also add `RUBIES_ACCOUNTS` = all their Roblox names split by commas, for the extra all-accounts picture.
-6. **Settings block:** edit `.github/workflows/rubies.yml`. Set `TRACK_USER` to their Roblox name and `POST_EVERY_H` to their choice. Leave `RUBIES_BOARD` as `"Rubies"`.
+6. **Settings block:** edit `.github/workflows/rubies.yml`. Set `TRACK_USER` to their Roblox name and `POST_EVERY_H` to their choice. Set `RUBIES_CLAN` to the clan's name or tag if they want a whole clan (otherwise leave it empty). Leave `RUBIES_BOARD` as `"Rubies"`.
 
 **Enable and start it**
 - In the fork, open the **Actions** tab. GitHub disables workflows in forks, so click **"I understand my workflows, go ahead and enable them"**.

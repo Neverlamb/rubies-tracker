@@ -10,6 +10,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -23,6 +24,8 @@ STATE = os.environ.get("RUBIES_STATE", "data/rubies.json")
 # All my accounts (optional): RUBIES_ACCOUNTS = "name1,name2,..." (a secret: this repo is public).
 # Each account's rubies and place come from its profile, so accounts far outside the top 50 work too.
 ACCOUNTS = [n.strip() for n in os.environ.get("RUBIES_ACCOUNTS", "").split(",") if n.strip()]
+# Track a whole clan (optional): RUBIES_CLAN = the clan's name or tag. Every member becomes an account.
+CLAN = os.environ.get("RUBIES_CLAN", "").strip()
 ACCTS_STATE = os.environ.get("RUBIES_ACCTS_STATE", "data/accounts.json")  # private: kept in the Actions cache
 BOT_NAME = os.environ.get("BOT_NAME", "Rubies Tracker")
 BOT_AVATAR = os.environ.get("BOT_AVATAR", "https://raw.githubusercontent.com/sadecebar/rubies-tracker/main/assets/avatar.png")
@@ -72,7 +75,7 @@ def snapshot():
         print(f"rubies snapshot {datetime.fromtimestamp(at, TZ):%H:%M} ({len(rows)} rows)")
     else:
         print("rubies board not updated since last snapshot")
-    if ACCOUNTS:
+    if ACCOUNTS or CLAN:
         try:
             snapshot_accounts()
         except Exception as ex:
@@ -134,15 +137,46 @@ def resolve_uids(st):
     return [st["uids"].get(n.lower()) for n in ACCOUNTS]
 
 
+def clan_members(st):
+    """[(name, uid)] of the clan in RUBIES_CLAN. The site sometimes returns an empty member list,
+    so the last good list is kept in the (private) account state and used meanwhile."""
+    if not CLAN:
+        return []
+    try:
+        q = urllib.parse.quote(CLAN)
+        hits = _get("https://petsuniverse.org/api/public.php?r=clans&q=" + q).get("list") or []
+        c = next((x for x in hits if x["name"].lower() == CLAN.lower()), None) or \
+            next((x for x in hits if x["tag"].lower() == CLAN.lower()), None)
+        if c:
+            ms = _get("https://petsuniverse.org/api/public.php?r=clan&id=" + c["id"]).get("clan", {}).get("members") or []
+            if ms:
+                st["clan"] = {"id": c["id"], "name": c["name"], "tag": c["tag"],
+                              "members": [[m["u"], m.get("n") or m.get("d") or str(m["u"])] for m in ms]}
+            elif not st.get("clan"):
+                print("clan found, but the site shows no member list right now")
+        else:
+            print("clan not found:", CLAN)
+    except Exception as ex:
+        print("clan lookup failed:", type(ex).__name__)
+    return [(n, u) for u, n in (st.get("clan") or {}).get("members", [])]
+
+
+def account_people(st):
+    """Everyone to track: the RUBIES_ACCOUNTS names plus the clan's members, no duplicates."""
+    people = [(n, u) for n, u in zip(ACCOUNTS, resolve_uids(st)) if u]
+    seen = {u for _, u in people}
+    return people + [(n, u) for n, u in clan_members(st) if u not in seen]
+
+
 def snapshot_accounts():
     """Read every account's rubies + place from its profile and store one snapshot."""
-    if not ACCOUNTS:
+    if not ACCOUNTS and not CLAN:
         return None
     st = load_accts()
-    uids = resolve_uids(st)
+    people = account_people(st)
     now = time.time()
     snap, ok = {}, 0
-    for n, uid in zip(ACCOUNTS, uids):
+    for n, uid in people:
         if not uid:
             continue
         for attempt in range(3):
@@ -160,7 +194,7 @@ def snapshot_accounts():
     if ok:
         st["snaps"].append({"t": now, "a": snap})
         save_accts(st)
-    print(f"account snapshot: {ok}/{len(ACCOUNTS)} accounts")
+    print(f"account snapshot: {ok}/{len(people)} accounts")
     return st
 
 
@@ -206,7 +240,8 @@ def accounts_report():
            "today": sum(r["today"] for r in rows) if all(r["today"] is not None for r in rows) else None,
            "pace": sum(r["pace"] for r in rows) if all(r["pace"] is not None for r in rows) else None,
            "hours": max((r["hours"] for r in have), default=None), "label": label}
-    return {"time": now_l.strftime("%a %d %b · %H:%M"), "rows": rows, "tot": tot}
+    return {"time": now_l.strftime("%a %d %b · %H:%M"), "rows": rows, "tot": tot,
+            "clan": (st.get("clan") or {}).get("name") if CLAN else None}
 
 
 def short(v, signed=False):
@@ -435,7 +470,8 @@ def build_html_accounts(r):
     def tile(c, k, v, sub=""):
         return f'<div class="tile {c}"><div class="k">{e(k)}</div><div class="v">{e(v)}</div><div class="s">{e(sub)}</div></div>'
     rate_sub = f"over {dur(t['hours'])}" if t.get("hours") else "needs a few hours"
-    sums = (tile("main", f"All {t['n']} accounts", short(t["value"]), "rubies together") +
+    sums = (tile("main", (f"{r['clan']} · {t['n']} members" if r.get("clan") else f"All {t['n']} accounts"),
+                 short(t["value"]), "rubies together") +
             tile("main", "Per hour", (short(t["rate"]) + "/h") if t["rate"] is not None else "…", rate_sub) +
             tile("", "Today", short(t["today"], True) if t["today"] is not None else "…", t["label"] or "after the next check") +
             tile("", "Per day", (short(t["pace"]) + "/day") if t["pace"] is not None else "…", "today's pace x 24"))
@@ -456,7 +492,7 @@ def build_html_accounts(r):
                      + cell(short(x["pace"]) + "/day" if x["pace"] is not None else None) + '</div>')
     note = "" if t["rate"] is not None else '<div class="note">Rates need a few hours of history: they fill in from the next pictures.</div>'
     return f"""<!doctype html><html><head><meta charset="utf-8"><style>{CSS}{ACC_CSS}</style></head><body><div class="card wide">
-<div class="top"><div class="tag">RUBIES · ALL ACCOUNTS</div><div class="when">{e(r['time'])}</div></div>
+<div class="top"><div class="tag">RUBIES · {'CLAN' if r.get('clan') else 'ALL ACCOUNTS'}</div><div class="when">{e(r['time'])}</div></div>
 <div class="sum">{sums}</div>
 <div class="hd"><div></div><div>Account</div><div>Rubies</div><div>Per hour</div><div>Today</div><div>Per day</div></div>
 {''.join(lines)}{note}
@@ -536,7 +572,7 @@ def send_accounts_report():
 
 
 def send_report(st):
-    if ACCOUNTS:
+    if ACCOUNTS or CLAN:
         return send_accounts_report()
     r = report(st)
     if not r["me"]:
