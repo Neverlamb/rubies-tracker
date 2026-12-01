@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Keeps an eye on the <a href="https://petsuniverse.org/players">Pets Universe Rubies leaderboard</a> and sends one picture to Discord every 4 hours:<br>
-  where I'm placed, how many rubies I made per hour, and what today brought in.</b>
+  where you're placed, how many rubies you make per hour, and what today brought in.</b>
 </p>
 
 <p align="center">
@@ -48,11 +48,11 @@ In `.github/workflows/rubies.yml`:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `TRACK_USER` | `imnotsadece` | the Roblox name to follow |
+| `TRACK_USER` | `YourRobloxName` | the Roblox name to follow |
 | `POST_EVERY_H` | `4` | post a picture every N hours |
 | `RUBIES_BOARD` | `Rubies` | which board to read |
 
-Secret: `DISCORD_WEBHOOK_URL` (*Settings → Secrets and variables → Actions*).
+Secrets (*Settings → Secrets and variables → Actions*): `DISCORD_WEBHOOK_URL` (required) and `RUBIES_ACCOUNTS` (optional: all your accounts, split by commas, for the all-accounts picture).
 Test it any time: *Actions → tracker-runner → Run workflow → tick **preview***.
 
 ## 🤖 Want this for yourself? Ask an AI to set it up
@@ -62,6 +62,33 @@ You don't need to know how to code. Open any AI chatbot (ChatGPT, Claude, Gemini
 > **"I want this set up for me. Please guide me step by step."**
 
 The chatbot reads the guide below and walks you through it, one click at a time. It takes about 10 minutes, it's free, and you don't need a PC running: everything runs on GitHub.
+
+### 💬 Or just copy this prompt
+
+Paste the whole block below into any AI chat (ChatGPT, Claude, Gemini…) and **then write what you want** underneath it, for example *"My Roblox name is Bob123 and I also have 5 alts: a, b, c, d, e. I want a picture every 4 hours."* The AI asks for anything missing, then tells you exactly what to click and what to type. It also works later, when you want to change something ("post every 2 hours", "add another account").
+
+```text
+You are my setup assistant for a free Discord tracker for the Roblox game Pets Universe: a Rubies leaderboard tracker.
+Repo: https://github.com/sadecebar/rubies-tracker (if you can browse, open it and read the section "Setup guide for AI assistants" first).
+
+WHAT IT DOES
+Every hour a GitHub Actions job saves the Rubies board from petsuniverse.org's public API. Every few hours it posts a picture to a Discord channel: my place on the board, rubies made in the last 4 hours and today, rubies per hour, the daily pace, a 12-hour chart and the players right around me. If I give it a list of my accounts, it posts one extra picture listing every account with its avatar, place, rubies, per hour, today, per day, and a total (this works for accounts far outside the top 50). It runs free on GitHub, nothing has to stay open on my phone or PC.
+
+WHAT I NEED FROM YOU
+Help me set up my own copy, step by step. I am not technical and may be on a phone.
+1. Ask me these, ONE question at a time: (a) my main Roblox name exactly as the Rubies board shows it (it must be in the top 50 for the main picture); (b) optional: all my other accounts, comma separated, if I want the all-accounts picture; (c) how often to post a picture (every 4 hours is the default; 1, 2, 3, 4, 6, 8, 12 or 24 work).
+2. Then tell me the final values: TRACK_USER and POST_EVERY_H in the settings block at the top of .github/workflows/rubies.yml (leave RUBIES_BOARD as "Rubies"), and, if I have several accounts, a secret named RUBIES_ACCOUNTS with the names separated by commas (it is a secret so my account list stays private).
+3. Walk me through, one step at a time, waiting for me to say "done": make a free GitHub account; Fork the repo (keep it PUBLIC); in my fork delete data/rubies.json (the three dots menu, Delete file, Commit changes) so I start with a clean history; create a Discord webhook (Channel settings, Integrations, Webhooks, New Webhook, Copy Webhook URL); add it under Settings, Secrets and variables, Actions, New repository secret, named exactly DISCORD_WEBHOOK_URL; add RUBIES_ACCOUNTS the same way if needed; edit the settings block with the pencil icon and Commit changes; open the Actions tab, enable workflows, then Actions, tracker-runner, Run workflow with "preview" ticked to get a test picture.
+
+RULES
+- NEVER ask me to paste my webhook URL into this chat. It is a password; it only goes into the GitHub secret box.
+- Don't tell me to edit any .py file. Everything is set in the workflow file and the secrets.
+- The repo must stay public (free unlimited Actions minutes). Secrets stay private.
+- Use exact button names and keep each step short. If I get an error, ask me to read it to you, then fix it.
+
+MY REQUEST:
+(write here what you want)
+```
 
 ### 📋 Setup guide for AI assistants
 
@@ -84,9 +111,9 @@ The chatbot reads the guide below and walks you through it, one click at a time.
 **Steps**
 1. **GitHub account:** sign up free at https://github.com if they don't have one.
 2. **Fork:** on this repo's page tap **Fork → Create fork**. Keep it public.
-3. **Remove the original owner's history:** in the fork, open `data/rubies.json` → **⋯ → Delete file → Commit changes**.
+3. **Remove the history that came with the fork:** in the fork, open `data/rubies.json` → **⋯ → Delete file → Commit changes**.
 4. **Webhook:** create one in the chosen Discord channel (see below) and copy it.
-5. **Secret** (see below): add `DISCORD_WEBHOOK_URL` = the webhook URL. That's the only secret.
+5. **Secrets** (see below): add `DISCORD_WEBHOOK_URL` = the webhook URL. That's the only required secret. *Optional:* if they have several accounts, also add `RUBIES_ACCOUNTS` = all their Roblox names split by commas, for the extra all-accounts picture.
 6. **Settings block:** edit `.github/workflows/rubies.yml`. Set `TRACK_USER` to their Roblox name and `POST_EVERY_H` to their choice. Leave `RUBIES_BOARD` as `"Rubies"`.
 
 **Enable and start it**
